@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- fix: a discovery include/exclude filter may contain an escaped marker (`\{{key}}`, `\[[key]]`), matching the literal text `{{key}}` / `[[key]]` as in the platform — e.g. a Datadog monitor name with Datadog's own template variables. Before, such a filter stopped the extension from starting. (extension-kit v1.13.1)
+
 ## 1.5.0
 
 - feat: `WithKeepTargetsOnError` / `WithKeepEnrichmentDataOnError` / `WithKeepDataOnError` keep serving the last successful result for up to `maxAge` when a refresh fails.

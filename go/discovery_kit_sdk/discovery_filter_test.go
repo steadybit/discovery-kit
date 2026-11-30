@@ -56,6 +56,19 @@ func TestDiscoveryFilter_exclude(t *testing.T) {
 	assert.Equal(t, []string{"shop", "no-namespace"}, names(retained))
 }
 
+// A Datadog monitor name carries Datadog's own {{…}} template variables. Written escaped, as the
+// platform does, the filter matches the literal text instead of failing the extension's start.
+func TestDiscoveryFilter_escapedMarker(t *testing.T) {
+	t.Setenv(excludeQueryEnvVar, `datadog.monitor.name="Error rate for \{{service.name}} is high"`)
+
+	retained := newDiscoveryFilter(testDiscoveryId).retainTargets([]discovery_kit_api.Target{
+		target("templated", map[string][]string{"datadog.monitor.name": {"Error rate for {{service.name}} is high"}}),
+		target("other", map[string][]string{"datadog.monitor.name": {"Latency is high"}}),
+	})
+
+	assert.Equal(t, []string{"other"}, names(retained))
+}
+
 func TestDiscoveryFilter_include(t *testing.T) {
 	t.Setenv(includeQueryEnvVar, `k8s.namespace="shop"`)
 
