@@ -2,7 +2,9 @@
 
 ## 1.5.1
 
-- fix: a discovery include/exclude filter may contain an escaped marker (`\{{key}}`, `\[[key]]`), matching the literal text `{{key}}` / `[[key]]` as in the platform — e.g. a Datadog monitor name with Datadog's own template variables. Before, such a filter stopped the extension from starting. (extension-kit v1.13.1)
+- Requires `extension-kit` v1.13.1 (up from v1.12.1). Extensions bumping the SDK also get from it: the configurable bind address `STEADYBIT_EXTENSION_BIND_ADDRESS` (1.13.0), the `exttls` package for self-signed third-party services (1.12.2), and the fix for a data race / nil-pointer panic when the HTTP server is stopped while still starting (1.13.1).
+- fix: a discovery include/exclude filter may contain an escaped marker (`\{{key}}`, `\[[key]]`), matching the literal text `{{key}}` / `[[key]]` as in the platform — e.g. a Datadog monitor name with Datadog's own template variables. Before, such a filter stopped the extension from starting.
+- chore(deps): `golang.org/x/net` 0.58.0 → 0.62.0 (CVE-2026-78661 in `x/net/html`), `go.opentelemetry.io/otel/*` 1.46.0 → 1.47.0, `otelhttp` 0.71.0 → 0.72.0, `klauspost/compress` 1.20.0 → 1.20.5, `golang.org/x/sys` 0.48.0 → 0.50.0, `golang.org/x/text` 0.41.0 → 0.43.0
 
 ## 1.5.0
 
