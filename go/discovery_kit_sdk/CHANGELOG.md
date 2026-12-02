@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.2
+
+- Requires `extension-kit` v1.13.2 (up from v1.13.1).
+- feat: a cached discovery that keeps failing no longer writes a warning on every refresh. It warns on the first failure and when the error changes, repeats the warning every 15 minutes while the same error persists (saying since when and how many attempts), logs the repeats in between at debug, and logs the recovery once at info. Every line now names the discovery.
+- fix: a failed discovery returning a pointer `*ExtensionError` has its title, detail and instance logged. Before, only an `ExtensionError` value was recognised.
+
 ## 1.5.1
 
 - Requires `extension-kit` v1.13.1 (up from v1.12.1). Extensions bumping the SDK also get from it: the configurable bind address `STEADYBIT_EXTENSION_BIND_ADDRESS` (1.13.0), the `exttls` package for self-signed third-party services (1.12.2), and the fix for a data race / nil-pointer panic when the HTTP server is stopped while still starting (1.13.1).

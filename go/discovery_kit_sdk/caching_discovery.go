@@ -15,6 +15,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/steadybit/discovery-kit/go/discovery_kit_api"
 	extension_kit "github.com/steadybit/extension-kit"
+	"github.com/steadybit/extension-kit/extlogging"
 	"github.com/zmwangx/debounce"
 )
 
@@ -32,7 +33,12 @@ type CachedDiscovery[T any] struct {
 	keepDataFor  time.Duration
 	retry        *retryOnError
 	start        []func()
+	// transitions keeps a failing discovery from warning on every refresh: see logOutcome.
+	transitions *extlogging.Transitions
 }
+
+// transitionKey is the only key a CachedDiscovery tracks: each discovery has its own Transitions.
+const transitionKey = "discovery"
 
 type CachedDiscoveryOpt[T any] func(m *CachedDiscovery[T])
 
@@ -70,6 +76,7 @@ func NewCachedTargetDiscovery(d TargetDiscovery, opts ...CachedDiscoveryOpt[disc
 // apply starts the background refreshes only after all options are applied, so the first refresh
 // already uses every option regardless of their order.
 func (c *CachedDiscovery[T]) apply(opts []CachedDiscoveryOpt[T]) {
+	c.transitions = extlogging.NewTransitions(extlogging.DefaultReminder)
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -157,24 +164,64 @@ func (c *CachedDiscovery[T]) update(fn UpdateFn[[]T], refresh bool) error {
 		c.lastSuccess = started
 	} else if refresh && c.keepDataFor > 0 && !c.lastSuccess.IsZero() && time.Since(c.lastSuccess) <= c.keepDataFor {
 		// Unchanged lastModified keeps the ETag stable.
-		updateFailedEvent(err, started).Time("kept_from", c.lastSuccess).Msg("discovery update failed, keeping the last successful result")
+		c.logOutcome(err, started, len(data), "discovery update failed, keeping the last successful result", func(e *zerolog.Event) {
+			e.Time("kept_from", c.lastSuccess)
+		})
 		return err
 	}
 	c.lastModified = started
 	c.data = data
 	c.err = err
-	if err == nil {
-		log.Debug().TimeDiff("duration", time.Now(), started).Int("count", len(data)).Msg("discovery updated")
-	} else {
-		updateFailedEvent(err, started).Msg("discovery update failed")
-	}
+	c.logOutcome(err, started, len(data), "discovery update failed", nil)
 	return err
 }
 
-func updateFailedEvent(err error, started time.Time) *zerolog.Event {
-	event := log.Warn().TimeDiff("duration", time.Now(), started)
-	var extensionError extension_kit.ExtensionError
-	if !errors.As(err, &extensionError) {
+// logOutcome logs an update without repeating a lasting failure on every refresh: the first failure and a changed error
+// at WARN, a reminder at WARN every extlogging.DefaultReminder while the same error repeats, the other repeats at DEBUG,
+// and the recovery at INFO. A success after a success stays at DEBUG, as before.
+func (c *CachedDiscovery[T]) logOutcome(err error, started time.Time, count int, failureMessage string, decorate func(*zerolog.Event)) {
+	if c.transitions == nil { // a CachedDiscovery built without NewCached…Discovery; update holds c.mu
+		c.transitions = extlogging.NewTransitions(extlogging.DefaultReminder)
+	}
+	outcome := c.transitions.Observe(transitionKey, err)
+	switch outcome.Kind {
+	case extlogging.Succeeded:
+		log.Debug().TimeDiff("duration", time.Now(), started).Int("count", count).Msg("discovery updated")
+		return
+	case extlogging.Recovered:
+		failingFor := time.Since(outcome.Since).Round(time.Second)
+		log.Info().
+			Str("discovery", c.Describe().Id).
+			Int("count", count).
+			Str("failingFor", failingFor.String()).
+			Int("failedAttempts", outcome.Attempts).
+			Msgf("discovery recovered after %s (%d failed attempts)", failingFor, outcome.Attempts)
+		return
+	}
+
+	event := updateFailedEvent(log.WithLevel(outcome.Level()), err, started)
+	if outcome.Level() != zerolog.DebugLevel {
+		// Only for lines that are actually written: Describe is the discovery's own code.
+		event.Str("discovery", c.Describe().Id)
+	}
+	if decorate != nil {
+		decorate(event)
+	}
+	switch outcome.Kind {
+	case extlogging.StillFailing:
+		event.Time("failingSince", outcome.Since).Int("attempts", outcome.Attempts).
+			Msgf("%s (still failing since %s, %d attempts)", failureMessage, outcome.Since.Format(time.RFC3339), outcome.Attempts)
+	case extlogging.FailedDifferently:
+		event.Time("failingSince", outcome.Since).Int("attempts", outcome.Attempts).Msg(failureMessage + " (now with a different error)")
+	default:
+		event.Int("attempts", outcome.Attempts).Msg(failureMessage)
+	}
+}
+
+func updateFailedEvent(event *zerolog.Event, err error, started time.Time) *zerolog.Event {
+	event = event.TimeDiff("duration", time.Now(), started)
+	extensionError := asExtensionError(err)
+	if extensionError == nil {
 		return event.Err(err)
 	}
 	event.Str("title", extensionError.Title)
@@ -185,6 +232,23 @@ func updateFailedEvent(err error, started time.Time) *zerolog.Event {
 		event.Str("instance", *extensionError.Instance)
 	}
 	return event
+}
+
+// asExtensionError returns the ExtensionError in err's chain, returned as a value or as a pointer, or nil. A typed nil
+// *ExtensionError, whose Error() would panic when logged, comes back as one saying so.
+func asExtensionError(err error) *extension_kit.ExtensionError {
+	var ptr *extension_kit.ExtensionError
+	if errors.As(err, &ptr) {
+		if ptr == nil {
+			return &extension_kit.ExtensionError{Title: "nil *ExtensionError"}
+		}
+		return ptr
+	}
+	var val extension_kit.ExtensionError
+	if errors.As(err, &val) {
+		return &val
+	}
+	return nil
 }
 
 func (c *CachedDiscovery[T]) Refresh(ctx context.Context) {
