@@ -5,6 +5,7 @@ package discovery_kit_sdk
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"testing"
 	"testing/synctest"
@@ -164,4 +165,46 @@ func Test_failing_discovery_logs_the_title_of_an_extension_error_pointer(t *test
 	require.Len(t, warnings, 1)
 	assert.Equal(t, "Access denied", warnings[0]["title"])
 	assert.Equal(t, "403 from the AWS API", warnings[0]["detail"])
+}
+
+// configReadingDiscovery reads mutable state in Describe, like an extension reading its config for the call interval.
+type configReadingDiscovery struct {
+	interval *string
+	done     chan struct{}
+}
+
+func (d *configReadingDiscovery) Describe() discovery_kit_api.DiscoveryDescription {
+	return discovery_kit_api.DiscoveryDescription{
+		Id:       "config-reading",
+		Discover: discovery_kit_api.DescribingEndpointReferenceWithCallInterval{CallInterval: d.interval},
+	}
+}
+
+func (d *configReadingDiscovery) DescribeTarget() discovery_kit_api.TargetDescription {
+	return discovery_kit_api.TargetDescription{Id: "config-reading"}
+}
+
+func (d *configReadingDiscovery) DiscoverTargets(_ context.Context) ([]discovery_kit_api.Target, error) {
+	defer close(d.done)
+	return []discovery_kit_api.Target{{Id: "a"}}, nil
+}
+
+// Test_refresh_logging_does_not_call_describe guards against a data race (caught by -race): the refresh goroutine
+// logged the discovery id by calling Describe, racing the extension changing the state Describe reads.
+func Test_refresh_logging_does_not_call_describe(t *testing.T) {
+	read := captureDiscoveryLog(t)
+	interval := "30s"
+	discovery := &configReadingDiscovery{interval: &interval, done: make(chan struct{})}
+
+	cached := NewCachedTargetDiscovery(discovery, WithRefreshTargetsNow())
+	other := "60s"
+	discovery.interval = &other // written while the initial refresh runs
+	<-discovery.done
+	require.Eventually(t, func() bool {
+		targets, _ := cached.DiscoverTargets(t.Context())
+		return len(targets) == 1
+	}, time.Second, time.Millisecond)
+
+	require.Eventually(t, func() bool { return len(atLevel(read(), "debug")) == 1 }, time.Second, time.Millisecond)
+	assert.Equal(t, "config-reading", atLevel(read(), "debug")[0]["discovery"])
 }

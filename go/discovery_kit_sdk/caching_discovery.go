@@ -37,6 +37,9 @@ type CachedDiscovery[T any] struct {
 	transitions *extlogging.Transitions
 	// keptWhileFailing is true while the current failure streak keeps serving the last successful result.
 	keptWhileFailing bool
+	// id is the discovery's id for log lines, read once before any background refresh starts: Describe is the
+	// discovery's own code and may read state (e.g. config) that is not safe to read from a refresh goroutine.
+	id string
 }
 
 // transitionKey is the only key a CachedDiscovery tracks: each discovery has its own Transitions.
@@ -79,6 +82,7 @@ func NewCachedTargetDiscovery(d TargetDiscovery, opts ...CachedDiscoveryOpt[disc
 // already uses every option regardless of their order.
 func (c *CachedDiscovery[T]) apply(opts []CachedDiscoveryOpt[T]) {
 	c.transitions = extlogging.NewTransitions(extlogging.DefaultReminder)
+	c.id = c.Describe().Id
 	for _, opt := range opts {
 		opt(c)
 	}
@@ -243,11 +247,15 @@ func (c *CachedDiscovery[T]) logUpdate(err error, started time.Time, count int) 
 	c.withDiscovery(updateFailedEvent(log.Warn(), err, started)).Msg("discovery update failed")
 }
 
-// withDiscovery adds the discovery id to a line that will be written. Describe is the discovery's own code, so it is
-// not called for a line at a disabled level.
+// withDiscovery adds the discovery id to a line that will be written. It uses the id read at construction rather than
+// calling Describe, which is the discovery's own code and would otherwise run on the refresh goroutines.
 func (c *CachedDiscovery[T]) withDiscovery(event *zerolog.Event) *zerolog.Event {
 	if event.Enabled() {
-		event.Str("discovery", c.Describe().Id)
+		id := c.id
+		if id == "" && c.Discovery != nil { // a CachedDiscovery built without NewCached…Discovery
+			id = c.Describe().Id
+		}
+		event.Str("discovery", id)
 	}
 	return event
 }
