@@ -3,7 +3,7 @@
 ## 1.5.2
 
 - Requires `extension-kit` v1.13.2 (up from v1.13.1).
-- feat: a cached discovery that keeps failing no longer writes a warning on every refresh. It warns on the first failure and when the error changes, repeats the warning every 15 minutes while the same error persists (saying since when and how many attempts), logs the repeats in between at debug, and logs the recovery once at info. Every line now names the discovery.
+- feat: a cached discovery that keeps failing no longer writes a warning on every refresh. It warns on the first failure and when the error changes, repeats the warning every 15 minutes while the same error persists (saying since when and how many attempts), logs the repeats in between at debug, and logs the recovery once at info. Only refreshes count: a successful `Update` (`WithUpdate`) while the source keeps failing is not a recovery. With `WithKeepDataOnError`, the moment the kept result expires and the error starts being served is always a warning. Every line now names the discovery.
 - fix: a failed discovery returning a pointer `*ExtensionError` has its title, detail and instance logged. Before, only an `ExtensionError` value was recognised.
 
 ## 1.5.1

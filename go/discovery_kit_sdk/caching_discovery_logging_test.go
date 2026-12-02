@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -77,6 +79,62 @@ func Test_failing_discovery_warns_once_and_logs_the_recovery(t *testing.T) {
 	assert.Equal(t, "example", recovered[0]["discovery"])
 	assert.EqualValues(t, 5, recovered[0]["failedAttempts"])
 	assert.Contains(t, recovered[0]["message"], "discovery recovered after")
+}
+
+func Test_successful_updates_do_not_reset_a_failing_refresh_streak(t *testing.T) {
+	read := captureDiscoveryLog(t)
+	discovery := bareTargetDiscovery()
+	discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target(nil), errDiscovery)
+	cached := NewCachedTargetDiscovery(discovery)
+
+	for range 3 {
+		cached.Refresh(t.Context())
+		cached.Update(func(data []discovery_kit_api.Target) ([]discovery_kit_api.Target, error) {
+			return append(data, discovery_kit_api.Target{Id: "from-an-event"}), nil
+		})
+	}
+
+	lines := read()
+	assert.Len(t, atLevel(lines, "warn"), 1, "one warning for the failing refreshes")
+	assert.Empty(t, atLevel(lines, "info"), "an update succeeding is not a recovery of the refresh")
+}
+
+func Test_kept_result_expiring_is_a_warning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		read := captureDiscoveryLog(t)
+		ctx := t.Context()
+		discovery := bareTargetDiscovery()
+		discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target{{Id: "a"}}, nil).Once()
+		discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target(nil), errDiscovery)
+		cached := NewCachedTargetDiscovery(discovery, WithKeepTargetsOnError(time.Minute))
+
+		cached.Refresh(ctx)
+		cached.Refresh(ctx) // fails, keeps the result
+		time.Sleep(2 * time.Minute)
+		cached.Refresh(ctx) // fails, the kept result is too old now
+
+		warnings := atLevel(read(), "warn")
+		require.Len(t, warnings, 2)
+		assert.Equal(t, "discovery update failed, keeping the last successful result", warnings[0]["message"])
+		assert.Equal(t, "discovery update failed, the last successful result expired, serving the error", warnings[1]["message"])
+		assert.Equal(t, "example", warnings[1]["discovery"])
+	})
+}
+
+func Test_every_written_line_names_the_discovery(t *testing.T) {
+	read := captureDiscoveryLog(t)
+	discovery := bareTargetDiscovery()
+	discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target(nil), errDiscovery).Twice()
+	discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target{{Id: "a"}}, nil)
+	cached := NewCachedTargetDiscovery(discovery)
+
+	for range 4 {
+		cached.Refresh(t.Context())
+	}
+
+	for _, line := range read() {
+		assert.Equal(t, "example", line["discovery"], "line %q", line["message"])
+	}
 }
 
 func Test_failing_discovery_with_a_typed_nil_extension_error_does_not_panic(t *testing.T) {

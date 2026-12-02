@@ -33,8 +33,10 @@ type CachedDiscovery[T any] struct {
 	keepDataFor  time.Duration
 	retry        *retryOnError
 	start        []func()
-	// transitions keeps a failing discovery from warning on every refresh: see logOutcome.
+	// transitions keeps a failing discovery from warning on every refresh: see logRefresh.
 	transitions *extlogging.Transitions
+	// keptWhileFailing is true while the current failure streak keeps serving the last successful result.
+	keptWhileFailing bool
 }
 
 // transitionKey is the only key a CachedDiscovery tracks: each discovery has its own Transitions.
@@ -164,34 +166,42 @@ func (c *CachedDiscovery[T]) update(fn UpdateFn[[]T], refresh bool) error {
 		c.lastSuccess = started
 	} else if refresh && c.keepDataFor > 0 && !c.lastSuccess.IsZero() && time.Since(c.lastSuccess) <= c.keepDataFor {
 		// Unchanged lastModified keeps the ETag stable.
-		c.logOutcome(err, started, len(data), "discovery update failed, keeping the last successful result", func(e *zerolog.Event) {
-			e.Time("kept_from", c.lastSuccess)
-		})
+		c.logRefresh(err, started, len(data), true)
 		return err
 	}
 	c.lastModified = started
 	c.data = data
 	c.err = err
-	c.logOutcome(err, started, len(data), "discovery update failed", nil)
+	if refresh {
+		c.logRefresh(err, started, len(data), false)
+	} else {
+		c.logUpdate(err, started, len(data))
+	}
 	return err
 }
 
-// logOutcome logs an update without repeating a lasting failure on every refresh: the first failure and a changed error
-// at WARN, a reminder at WARN every extlogging.DefaultReminder while the same error repeats, the other repeats at DEBUG,
-// and the recovery at INFO. A success after a success stays at DEBUG, as before.
-func (c *CachedDiscovery[T]) logOutcome(err error, started time.Time, count int, failureMessage string, decorate func(*zerolog.Event)) {
+// logRefresh logs a refresh without repeating a lasting failure on every interval: the first failure and a changed
+// error at WARN, a reminder at WARN every extlogging.DefaultReminder while the same error repeats, the other repeats at
+// DEBUG, and the recovery at INFO. The moment the kept result expires and the error starts being served is always a
+// WARN, because that is when the targets disappear. A success after a success stays at DEBUG, as before.
+//
+// Only refreshes count: an Update (WithUpdate) succeeding while the source keeps failing would otherwise read as a
+// recovery and restart the streak, warning on every interval.
+func (c *CachedDiscovery[T]) logRefresh(err error, started time.Time, count int, kept bool) {
 	if c.transitions == nil { // a CachedDiscovery built without NewCached…Discovery; update holds c.mu
 		c.transitions = extlogging.NewTransitions(extlogging.DefaultReminder)
 	}
 	outcome := c.transitions.Observe(transitionKey, err)
+	keptExpired := err != nil && !kept && c.keptWhileFailing
+	c.keptWhileFailing = err != nil && kept
+
 	switch outcome.Kind {
 	case extlogging.Succeeded:
-		log.Debug().TimeDiff("duration", time.Now(), started).Int("count", count).Msg("discovery updated")
+		c.withDiscovery(log.Debug()).TimeDiff("duration", time.Now(), started).Int("count", count).Msg("discovery updated")
 		return
 	case extlogging.Recovered:
 		failingFor := time.Since(outcome.Since).Round(time.Second)
-		log.Info().
-			Str("discovery", c.Describe().Id).
+		c.withDiscovery(log.Info()).
 			Int("count", count).
 			Str("failingFor", failingFor.String()).
 			Int("failedAttempts", outcome.Attempts).
@@ -199,23 +209,47 @@ func (c *CachedDiscovery[T]) logOutcome(err error, started time.Time, count int,
 		return
 	}
 
-	event := updateFailedEvent(log.WithLevel(outcome.Level()), err, started)
-	if outcome.Level() != zerolog.DebugLevel {
-		// Only for lines that are actually written: Describe is the discovery's own code.
-		event.Str("discovery", c.Describe().Id)
+	level := outcome.Level()
+	if keptExpired && level < zerolog.WarnLevel {
+		level = zerolog.WarnLevel
 	}
-	if decorate != nil {
-		decorate(event)
+	event := c.withDiscovery(updateFailedEvent(log.WithLevel(level), err, started))
+	message := "discovery update failed"
+	switch {
+	case kept:
+		event.Time("kept_from", c.lastSuccess)
+		message += ", keeping the last successful result"
+	case keptExpired:
+		event.Str("keptFor", c.keepDataFor.String())
+		message += ", the last successful result expired, serving the error"
 	}
 	switch outcome.Kind {
 	case extlogging.StillFailing:
 		event.Time("failingSince", outcome.Since).Int("attempts", outcome.Attempts).
-			Msgf("%s (still failing since %s, %d attempts)", failureMessage, outcome.Since.Format(time.RFC3339), outcome.Attempts)
+			Msgf("%s (still failing since %s, %d attempts)", message, outcome.Since.Format(time.RFC3339), outcome.Attempts)
 	case extlogging.FailedDifferently:
-		event.Time("failingSince", outcome.Since).Int("attempts", outcome.Attempts).Msg(failureMessage + " (now with a different error)")
+		event.Time("failingSince", outcome.Since).Int("attempts", outcome.Attempts).Msg(message + " (now with a different error)")
 	default:
-		event.Int("attempts", outcome.Attempts).Msg(failureMessage)
+		event.Int("attempts", outcome.Attempts).Msg(message)
 	}
+}
+
+// logUpdate logs the outcome of an Update as before: a failure at WARN each time, a success at DEBUG.
+func (c *CachedDiscovery[T]) logUpdate(err error, started time.Time, count int) {
+	if err == nil {
+		c.withDiscovery(log.Debug()).TimeDiff("duration", time.Now(), started).Int("count", count).Msg("discovery updated")
+		return
+	}
+	c.withDiscovery(updateFailedEvent(log.Warn(), err, started)).Msg("discovery update failed")
+}
+
+// withDiscovery adds the discovery id to a line that will be written. Describe is the discovery's own code, so it is
+// not called for a line at a disabled level.
+func (c *CachedDiscovery[T]) withDiscovery(event *zerolog.Event) *zerolog.Event {
+	if event.Enabled() {
+		event.Str("discovery", c.Describe().Id)
+	}
+	return event
 }
 
 func updateFailedEvent(event *zerolog.Event, err error, started time.Time) *zerolog.Event {
