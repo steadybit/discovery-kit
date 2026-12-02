@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.3
+
+- fix: data race introduced in 1.5.2 — the refresh goroutines called the discovery's `Describe` to name it in log lines, racing an extension changing the state `Describe` reads (e.g. tests reassigning the config between cases, caught by `-race`). The id is now read once when the cached discovery is created, before any refresh starts.
+
 ## 1.5.2
 
 - Requires `extension-kit` v1.13.2 (up from v1.13.1).
