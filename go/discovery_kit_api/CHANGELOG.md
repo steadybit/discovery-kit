@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3
+
+- chore(deps): `oapi-codegen/runtime` 1.8.0 → 1.9.1, `getkin/kin-openapi` 0.152.0 → 0.153.0
+
 ## 1.7.1
 
 - Update dependencies
