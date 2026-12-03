@@ -1,4 +1,4 @@
-# Target Enrichment
+# Target enrichment
 
 Targets carry attributes. Through these attributes, the targets are labeled and searchable. For example, to select a set of attack targets within an experiment. Target enrichment is the process of copying attributes from one target to another. This document describes the target enrichment process.
 

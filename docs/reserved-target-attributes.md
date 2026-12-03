@@ -1,4 +1,4 @@
-# Reserved Target Attributes
+# Reserved target attributes
 
 Some target attributes have a special meaning within Steadybit. They are reserved: extensions and operators should only set them as described below, since the platform, the agent, and the enrichment rules rely on their semantics.
 
