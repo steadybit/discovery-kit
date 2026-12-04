@@ -1,4 +1,4 @@
-# Target Filtering
+# Target filtering
 
 An extension can be told not to report certain targets at all. The filter is configured by whoever
 operates the extension, using the same query language as environments and experiment blast radii.
