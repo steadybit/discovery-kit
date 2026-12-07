@@ -3,13 +3,21 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-resty/resty/v2"
 	"github.com/steadybit/discovery-kit/go/discovery_kit_api"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
+	"net/http"
 )
+
+// ErrDiscoveryNotReady is returned (wrapped) by the discover calls when the extension answers with the "not ready"
+// response of the discovery API: HTTP 503 with a DiscoveryKitError of type
+// discovery_kit_api.DiscoveryNotReadyProblemType. The discovery has no result yet, e.g. because its first scan after the
+// extension started is still running. Check it with errors.Is and poll until it clears.
+var ErrDiscoveryNotReady = errors.New("discovery not ready")
 
 type DiscoveryAPI interface {
 	ListDiscoveries() (discovery_kit_api.DiscoveryList, error)
@@ -123,12 +131,30 @@ func (c *clientImpl) DescribeTargetForId(targetTypeId string) (discovery_kit_api
 
 func (c *clientImpl) Discover(ref discovery_kit_api.DescribingEndpointReferenceWithCallInterval) (discovery_kit_api.DiscoveryData, error) {
 	var data discovery_kit_api.DiscoveryData
-	err := c.executeAndValidate(
-		discovery_kit_api.DescribingEndpointReference{Method: ref.Method, Path: ref.Path},
-		&data,
-		"DiscoveryData",
-	)
-	return data, err
+	method, path := getMethodAndPath(discovery_kit_api.DescribingEndpointReference{Method: ref.Method, Path: ref.Path})
+	res, err := c.client.R().SetResult(&data).Execute(method, path)
+	if err != nil {
+		return data, fmt.Errorf("%s %s failed: %w", method, path, err)
+	}
+	if res.StatusCode() == http.StatusServiceUnavailable {
+		if notReadyErr := c.checkNotReady(res.Body()); notReadyErr != nil {
+			return data, fmt.Errorf("%s %s: %w", method, path, notReadyErr)
+		}
+	}
+	return data, c.validateResponse(method, path, res, "DiscoveryData")
+}
+
+// checkNotReady returns ErrDiscoveryNotReady if the body is the "not ready" response of the discovery API, an error if
+// it carries the not-ready type but does not match the DiscoveryKitError schema, and nil for any other body.
+func (c *clientImpl) checkNotReady(body []byte) error {
+	var problem discovery_kit_api.DiscoveryKitError
+	if err := json.Unmarshal(body, &problem); err != nil || problem.Type == nil || *problem.Type != discovery_kit_api.DiscoveryNotReadyProblemType {
+		return nil
+	}
+	if err := c.validateResponseBody("DiscoveryKitError", body); err != nil {
+		return err
+	}
+	return ErrDiscoveryNotReady
 }
 
 func (c *clientImpl) ListDiscoveries() (discovery_kit_api.DiscoveryList, error) {
@@ -167,10 +193,13 @@ func (c *clientImpl) executeAndValidate(ref discovery_kit_api.DescribingEndpoint
 	if err != nil {
 		return fmt.Errorf("%s %s failed: %w", method, path, err)
 	}
+	return c.validateResponse(method, path, res, schemaName)
+}
+
+func (c *clientImpl) validateResponse(method, path string, res *resty.Response, schemaName string) error {
 	if !res.IsSuccess() {
 		return fmt.Errorf("%s %s failed: %d %s", method, path, res.StatusCode(), res.Body())
 	}
-
 	return c.validateResponseBody(schemaName, res.Body())
 }
 

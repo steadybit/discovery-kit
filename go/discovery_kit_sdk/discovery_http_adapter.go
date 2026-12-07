@@ -5,6 +5,7 @@ package discovery_kit_sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -107,10 +108,44 @@ func (a discoveryHttpAdapter) handleDiscover(w http.ResponseWriter, r *http.Requ
 		body.EnrichmentData = new(data)
 	}
 	if allErrs != nil {
+		if onlyNotReady(allErrs) {
+			a.writeNotReady(w)
+			return
+		}
 		exthttp.WriteError(w, extension_kit.ToError("Discovery Failed", allErrs))
 		return
 	}
 	exthttp.WriteBody(w, body)
+}
+
+// onlyNotReady tells whether every error of a discover call is ErrDiscoveryNotReady.
+func onlyNotReady(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			if !onlyNotReady(e) {
+				return false
+			}
+		}
+		return true
+	}
+	return errors.Is(err, ErrDiscoveryNotReady)
+}
+
+// writeNotReady answers a discover call for a discovery that has no result yet with the "not ready" response of the
+// discovery API (docs/discovery-api.md#discovery-not-ready): 503 and the discovery_kit_api.DiscoveryNotReadyProblemType problem. The
+// agent keeps the targets it already has. It is logged at debug: this is the normal state after every start.
+func (a discoveryHttpAdapter) writeNotReady(w http.ResponseWriter) {
+	log.Debug().Str("discovery", a.description.Id).Msg("discovery requested before its initial refresh completed")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	problem := extension_kit.ExtensionError{
+		Type:   new(discovery_kit_api.DiscoveryNotReadyProblemType),
+		Title:  "Discovery not ready",
+		Detail: new(ErrDiscoveryNotReady.Error()),
+	}
+	if encodeErr := json.NewEncoder(w).Encode(problem); encodeErr != nil {
+		log.Err(encodeErr).Msg("Failed to write ExtensionError as response body")
+	}
 }
 
 // withGroupAttribute returns a new slice of targets where each target's Attributes map is a

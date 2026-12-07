@@ -40,6 +40,9 @@ type CachedDiscovery[T any] struct {
 	// id is the discovery's id for log lines, read once before any background refresh starts: Describe is the
 	// discovery's own code and may read state (e.g. config) that is not safe to read from a refresh goroutine.
 	id string
+	// initialRefreshPending is true from creation until the first refresh has finished, when WithRefreshNow started one.
+	// Until then the cache holds no result yet, so Get reports ErrDiscoveryNotReady instead of an empty one.
+	initialRefreshPending bool
 }
 
 // transitionKey is the only key a CachedDiscovery tracks: each discovery has its own Transitions.
@@ -57,7 +60,13 @@ type CachedDataEnrichmentDiscovery struct {
 
 var (
 	ErrDiscoveryTimeout = errors.New("discovery timed out")
+	// ErrDiscoveryNotReady is returned by a discovery created with WithRefreshNow until its first refresh has finished.
+	// The discover endpoint answers it with the "not ready" response of the discovery API instead of a result: an empty
+	// result at that point would read as "nothing exists" and make the agent drop every target the discovery reported
+	// before the extension restarted.
+	ErrDiscoveryNotReady = errors.New("the initial discovery has not completed yet")
 )
+
 var (
 	_ TargetDiscovery         = (*CachedTargetDiscovery)(nil)
 	_ Unwrapper               = (*CachedTargetDiscovery)(nil)
@@ -135,6 +144,9 @@ func recoverable[T any](fn discoverFn[T]) discoverFn[T] {
 func (c *CachedDiscovery[T]) Get() ([]T, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
+	if c.initialRefreshPending {
+		return c.data, ErrDiscoveryNotReady
+	}
 	return c.data, c.err
 }
 
@@ -166,6 +178,11 @@ func (c *CachedDiscovery[T]) update(fn UpdateFn[[]T], refresh bool) error {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if refresh {
+		// Any finished refresh ends the wait, a failed one too: its error is then served like any later one. An Update
+		// does not, as it only changes the partial data it is given.
+		c.initialRefreshPending = false
+	}
 	if refresh && err == nil {
 		c.lastSuccess = started
 	} else if refresh && c.keepDataFor > 0 && !c.lastSuccess.IsZero() && time.Since(c.lastSuccess) <= c.keepDataFor {
@@ -312,9 +329,12 @@ func WithRefreshEnrichmentDataNow() CachedDiscoveryOpt[discovery_kit_api.Enrichm
 	return WithRefreshNow[discovery_kit_api.EnrichmentData]()
 }
 
-// WithRefreshNow triggers a refresh of the cache immediately at creation time.
+// WithRefreshNow triggers a refresh of the cache immediately at creation time. Until that refresh (or any other) has
+// finished, the discovery reports ErrDiscoveryNotReady instead of an empty result. Combine it with WithRefreshTimeout:
+// a first refresh that hangs otherwise keeps the discovery not ready until another refresh finishes, if one ever runs.
 func WithRefreshNow[T any]() CachedDiscoveryOpt[T] {
 	return func(m *CachedDiscovery[T]) {
+		m.initialRefreshPending = true
 		m.onStart(func() {
 			go m.Refresh(context.Background())
 		})
