@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- fix: a discovery created with `WithRefreshTargetsNow` / `WithRefreshEnrichmentDataNow` / `WithRefreshNow` reports the error `ErrInitialDiscoveryPending` until its first refresh has finished, instead of a successful empty result. After an extension restart, the agent took that empty result as "every target is gone" and removed all of the discovery's targets from the platform until the first refresh came back, which takes minutes for a large cloud account. With the error, an agent with target retention (2.4.13 and later) keeps the targets it already had. A failed first refresh serves its own error as before, an `Update` does not end the wait, and a discovery without `WithRefreshNow` still serves its empty cache until its first refresh.
+  - Extension tests that call a discovery right after creating it with `WithRefreshNow` now get `ErrInitialDiscoveryPending` until the first refresh has finished; poll until it has.
+
 ## 1.5.3
 
 - fix: data race introduced in 1.5.2 — the refresh goroutines called the discovery's `Describe` to name it in log lines, racing an extension changing the state `Describe` reads (e.g. tests reassigning the config between cases, caught by `-race`). The id is now read once when the cached discovery is created, before any refresh starts.
