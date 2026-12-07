@@ -281,6 +281,27 @@ Discoveries are scheduled by the agent. Steadybit will use the `callIntervall` p
 }
 ```
 
+A `200` response is the complete result: a target that is not in it is removed from Steadybit. An empty list therefore means that nothing exists.
+
+### Discovery Not Ready
+
+A discovery that has no result yet, for example while its first scan after the extension started is still running, must not answer with an empty list. It answers `503` with this problem type instead:
+
+```json
+// Request: GET /discoveries/cats/discover
+
+// Response: 503
+{
+  "type": "https://github.com/steadybit/discovery-kit/blob/main/docs/discovery-api.md#discovery-not-ready",
+  "title": "Discovery not ready",
+  "detail": "the initial discovery has not completed yet"
+}
+```
+
+The agent keeps the targets it already has for the discovery and calls it again at the next interval. Once the discovery answers with a result, that result applies. The agent keeps the targets for a bounded time only (its target retention), so a discovery that never becomes ready still has its targets removed eventually. Any other error response, including a `503` without this type, is a failed discovery.
+
+Since `discovery_kit_sdk` 1.6.0, the Go SDK answers this way for a cached discovery created with `WithRefreshNow` until its first refresh has finished (`discovery_kit_sdk.ErrDiscoveryNotReady`). Older versions answer with an empty list.
+
 ### Apply Deny List to Target Attributes
 
 Use the function ApplyAttributeExcludes to filter out attributes from the targets that should not be exposed to the steadybit platform and should not be used the enhance other targets.

@@ -366,7 +366,12 @@ components:
               - $ref: '#/components/schemas/DiscoveryKitError'
     DiscoveryResponse:
       title: Discovery Response
-      description: The results of a discovery call
+      description: >-
+        The results of a discovery call. A 200 response is the complete result: a target that is not in it is
+        removed. A discovery that has no result yet, e.g. while its first scan after the extension started is still
+        running, answers 503 with a DiscoveryKitError of the type
+        https://github.com/steadybit/discovery-kit/blob/main/docs/discovery-api.md#discovery-not-ready instead of an
+        empty result. The agent then keeps the targets it already has for the discovery.
       content:
         application/json:
           schema:

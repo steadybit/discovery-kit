@@ -32,7 +32,10 @@ jobs:
     - uses: actions/setup-go@v7
       with:
         cache-dependency-path: ./go/discovery_kit_api
-        go-version: '^1.26.5'
+        # Pinned to a minor version: the generated code embeds the spec gzip-compressed, and each Go minor
+        # version compresses it to different bytes, so the diff check below fails whenever the generator ran with
+        # another one. Regenerate with this version (see CONTRIBUTING.md) and change both together.
+        go-version: '1.27.x'
     - run: ./build.sh
     - run: git diff --exit-code
       name: "Ensure that Go API changes (as a consequence of OpenAPI spec changes) are checked in"
