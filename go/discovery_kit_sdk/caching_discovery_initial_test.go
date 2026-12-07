@@ -5,6 +5,8 @@ package discovery_kit_sdk
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -139,6 +141,7 @@ func Test_refresh_now_enrichment_data_reports_pending(t *testing.T) {
 // Test_discover_endpoint_fails_while_the_initial_refresh_is_pending checks what the agent sees: an error response, not
 // a 200 with no targets, which it would apply as "every target is gone".
 func Test_discover_endpoint_fails_while_the_initial_refresh_is_pending(t *testing.T) {
+	read := captureDiscoveryLog(t)
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		defer close(release)
@@ -152,6 +155,31 @@ func Test_discover_endpoint_fails_while_the_initial_refresh_is_pending(t *testin
 		adapter.handleDiscover(recorder, request, nil)
 
 		assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-		assert.Contains(t, recorder.Body.String(), ErrInitialDiscoveryPending.Error())
+		assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"title":"Discovery Failed","detail":"the initial discovery has not completed yet"}`, recorder.Body.String())
+		// The normal state after every start: no error line per call, which would page operators on each rollout.
+		assert.Empty(t, atLevel(read(), "error"))
+		assert.Len(t, atLevel(read(), "debug"), 1)
 	})
+}
+
+func Test_discover_endpoint_still_logs_real_errors_at_error_level(t *testing.T) {
+	read := captureDiscoveryLog(t)
+	assert.True(t, onlyInitialDiscoveryPending(errors.Join(ErrInitialDiscoveryPending, ErrInitialDiscoveryPending)))
+	assert.True(t, onlyInitialDiscoveryPending(fmt.Errorf("wrapped: %w", ErrInitialDiscoveryPending)))
+	assert.False(t, onlyInitialDiscoveryPending(errors.Join(ErrInitialDiscoveryPending, errDiscovery)))
+	assert.False(t, onlyInitialDiscoveryPending(errDiscovery))
+
+	discovery := bareTargetDiscovery()
+	discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target(nil), errDiscovery)
+	cached := NewCachedTargetDiscovery(discovery)
+	cached.Refresh(t.Context())
+	adapter := newDiscoveryHttpAdapter(cached)
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, adapter.description.Discover.Path, nil)
+	adapter.handleDiscover(recorder, request, nil)
+
+	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
+	assert.Len(t, atLevel(read(), "error"), 1)
 }

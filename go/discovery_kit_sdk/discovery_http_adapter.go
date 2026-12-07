@@ -5,6 +5,7 @@ package discovery_kit_sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -107,10 +108,39 @@ func (a discoveryHttpAdapter) handleDiscover(w http.ResponseWriter, r *http.Requ
 		body.EnrichmentData = new(data)
 	}
 	if allErrs != nil {
+		if onlyInitialDiscoveryPending(allErrs) {
+			a.writeInitialDiscoveryPending(w, allErrs)
+			return
+		}
 		exthttp.WriteError(w, extension_kit.ToError("Discovery Failed", allErrs))
 		return
 	}
 	exthttp.WriteBody(w, body)
+}
+
+// onlyInitialDiscoveryPending tells whether every error of a discover call is ErrInitialDiscoveryPending.
+func onlyInitialDiscoveryPending(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range joined.Unwrap() {
+			if !onlyInitialDiscoveryPending(e) {
+				return false
+			}
+		}
+		return true
+	}
+	return errors.Is(err, ErrInitialDiscoveryPending)
+}
+
+// writeInitialDiscoveryPending answers a discover call made before the initial refresh finished with the same error
+// response as a failed discovery, so the agent keeps the targets it has. Unlike exthttp.WriteError it logs at debug:
+// this is the normal state after every start, and an error line per call would page operators on each rollout.
+func (a discoveryHttpAdapter) writeInitialDiscoveryPending(w http.ResponseWriter, err error) {
+	log.Debug().Str("discovery", a.description.Id).Msg("discovery requested before its initial refresh completed")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusInternalServerError)
+	if encodeErr := json.NewEncoder(w).Encode(extension_kit.ToError("Discovery Failed", err)); encodeErr != nil {
+		log.Err(encodeErr).Msg("Failed to write ExtensionError as response body")
+	}
 }
 
 // withGroupAttribute returns a new slice of targets where each target's Attributes map is a

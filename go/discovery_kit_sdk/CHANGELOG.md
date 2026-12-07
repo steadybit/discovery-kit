@@ -3,6 +3,7 @@
 ## 1.6.0
 
 - fix: a discovery created with `WithRefreshTargetsNow` / `WithRefreshEnrichmentDataNow` / `WithRefreshNow` reports the error `ErrInitialDiscoveryPending` until its first refresh has finished, instead of a successful empty result. After an extension restart, the agent took that empty result as "every target is gone" and removed all of the discovery's targets from the platform until the first refresh came back, which takes minutes for a large cloud account. With the error, an agent with target retention (2.4.13 and later) keeps the targets it already had. A failed first refresh serves its own error as before, an `Update` does not end the wait, and a discovery without `WithRefreshNow` still serves its empty cache until its first refresh.
+  - The discover endpoint answers these calls with the usual `Discovery Failed` error response but logs them at debug, not error: they are the normal state after every start.
   - Extension tests that call a discovery right after creating it with `WithRefreshNow` now get `ErrInitialDiscoveryPending` until the first refresh has finished; poll until it has.
 
 ## 1.5.3
