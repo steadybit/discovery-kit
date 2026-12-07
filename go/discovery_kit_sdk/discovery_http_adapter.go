@@ -132,14 +132,14 @@ func onlyNotReady(err error) bool {
 }
 
 // writeNotReady answers a discover call for a discovery that has no result yet with the "not ready" response of the
-// discovery API (docs/discovery-api.md#discovery-not-ready): 503 and the DiscoveryNotReadyProblemType problem. The
+// discovery API (docs/discovery-api.md#discovery-not-ready): 503 and the discovery_kit_api.DiscoveryNotReadyProblemType problem. The
 // agent keeps the targets it already has. It is logged at debug: this is the normal state after every start.
 func (a discoveryHttpAdapter) writeNotReady(w http.ResponseWriter) {
 	log.Debug().Str("discovery", a.description.Id).Msg("discovery requested before its initial refresh completed")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusServiceUnavailable)
 	problem := extension_kit.ExtensionError{
-		Type:   new(DiscoveryNotReadyProblemType),
+		Type:   new(discovery_kit_api.DiscoveryNotReadyProblemType),
 		Title:  "Discovery not ready",
 		Detail: new(ErrDiscoveryNotReady.Error()),
 	}

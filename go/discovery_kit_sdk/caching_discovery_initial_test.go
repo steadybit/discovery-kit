@@ -188,6 +188,6 @@ func Test_discover_endpoint_still_fails_on_real_errors(t *testing.T) {
 	adapter.handleDiscover(recorder, request, nil)
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
-	assert.NotContains(t, recorder.Body.String(), DiscoveryNotReadyProblemType)
+	assert.NotContains(t, recorder.Body.String(), discovery_kit_api.DiscoveryNotReadyProblemType)
 	assert.Len(t, atLevel(read(), "error"), 1)
 }

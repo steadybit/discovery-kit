@@ -67,10 +67,6 @@ var (
 	ErrDiscoveryNotReady = errors.New("the initial discovery has not completed yet")
 )
 
-// DiscoveryNotReadyProblemType is the problem type of the discover endpoint's "not ready" response (HTTP 503), see
-// docs/discovery-api.md#discovery-not-ready. Agents keep the targets they already have for such a discovery.
-const DiscoveryNotReadyProblemType = "https://github.com/steadybit/discovery-kit/blob/main/docs/discovery-api.md#discovery-not-ready"
-
 var (
 	_ TargetDiscovery         = (*CachedTargetDiscovery)(nil)
 	_ Unwrapper               = (*CachedTargetDiscovery)(nil)
