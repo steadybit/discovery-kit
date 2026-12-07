@@ -1,7 +1,8 @@
 # Changelog
 
-## 1.7.3
+## 1.8.0
 
+- feat: `DiscoveryNotReadyProblemType`, the problem type of the new "not ready" response of the discover endpoint: a discovery that has no result yet answers `503` with a `DiscoveryKitError` of this type instead of an empty result, and the agent keeps the targets it already has. See [Discovery Not Ready](../../docs/discovery-api.md#discovery-not-ready).
 - chore(deps): `oapi-codegen/runtime` 1.8.0 → 1.9.1, `getkin/kin-openapi` 0.152.0 → 0.153.0
 
 ## 1.7.1
