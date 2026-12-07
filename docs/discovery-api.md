@@ -300,7 +300,7 @@ A discovery that has no result yet, for example while its first scan after the e
 
 The agent keeps the targets it already has for the discovery and calls it again at the next interval. Once the discovery answers with a result, that result applies. The agent keeps the targets for a bounded time only (its target retention), so a discovery that never becomes ready still has its targets removed eventually. Any other error response, including a `503` without this type, is a failed discovery.
 
-The Go SDK answers this way for a cached discovery created with `WithRefreshNow` until its first refresh has finished (`discovery_kit_sdk.ErrDiscoveryNotReady`).
+Since `discovery_kit_sdk` 1.6.0, the Go SDK answers this way for a cached discovery created with `WithRefreshNow` until its first refresh has finished (`discovery_kit_sdk.ErrDiscoveryNotReady`). Older versions answer with an empty list.
 
 ### Apply Deny List to Target Attributes
 
