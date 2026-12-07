@@ -40,7 +40,7 @@ func Test_refresh_now_reports_pending_until_the_first_refresh_finished(t *testin
 
 		synctest.Wait()
 		targets, err := cached.DiscoverTargets(ctx)
-		require.ErrorIs(t, err, ErrInitialDiscoveryPending)
+		require.ErrorIs(t, err, ErrDiscoveryNotReady)
 		assert.Empty(t, targets)
 
 		releaseOnce()
@@ -73,7 +73,7 @@ func Test_refresh_now_serves_the_error_of_a_failed_first_refresh(t *testing.T) {
 		synctest.Wait()
 		_, err := cached.DiscoverTargets(t.Context())
 		require.ErrorIs(t, err, errDiscovery)
-		assert.NotErrorIs(t, err, ErrInitialDiscoveryPending)
+		assert.NotErrorIs(t, err, ErrDiscoveryNotReady)
 	})
 }
 
@@ -91,7 +91,7 @@ func Test_refresh_now_stays_pending_after_an_update(t *testing.T) {
 		})
 
 		_, err := cached.DiscoverTargets(ctx)
-		require.ErrorIs(t, err, ErrInitialDiscoveryPending)
+		require.ErrorIs(t, err, ErrDiscoveryNotReady)
 	})
 }
 
@@ -134,13 +134,13 @@ func Test_refresh_now_enrichment_data_reports_pending(t *testing.T) {
 
 		synctest.Wait()
 		_, err := cached.DiscoverEnrichmentData(t.Context())
-		require.ErrorIs(t, err, ErrInitialDiscoveryPending)
+		require.ErrorIs(t, err, ErrDiscoveryNotReady)
 	})
 }
 
-// Test_discover_endpoint_fails_while_the_initial_refresh_is_pending checks what the agent sees: an error response, not
-// a 200 with no targets, which it would apply as "every target is gone".
-func Test_discover_endpoint_fails_while_the_initial_refresh_is_pending(t *testing.T) {
+// Test_discover_endpoint_answers_not_ready_while_the_initial_refresh_is_pending checks what the agent sees: the "not
+// ready" response of the discovery API, not a 200 with no targets, which it would apply as "every target is gone".
+func Test_discover_endpoint_answers_not_ready_while_the_initial_refresh_is_pending(t *testing.T) {
 	read := captureDiscoveryLog(t)
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
@@ -154,21 +154,28 @@ func Test_discover_endpoint_fails_while_the_initial_refresh_is_pending(t *testin
 		request := httptest.NewRequestWithContext(context.Background(), http.MethodGet, adapter.description.Discover.Path, nil)
 		adapter.handleDiscover(recorder, request, nil)
 
-		assert.Equal(t, http.StatusInternalServerError, recorder.Code)
+		assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
 		assert.Equal(t, "application/json", recorder.Header().Get("Content-Type"))
-		assert.JSONEq(t, `{"title":"Discovery Failed","detail":"the initial discovery has not completed yet"}`, recorder.Body.String())
+		// The agent recognises the state by this type: keep it in sync with docs/discovery-api.md#discovery-not-ready.
+		assert.JSONEq(t, `{
+			"type": "https://github.com/steadybit/discovery-kit/blob/main/docs/discovery-api.md#discovery-not-ready",
+			"title": "Discovery not ready",
+			"detail": "the initial discovery has not completed yet"
+		}`, recorder.Body.String())
 		// The normal state after every start: no error line per call, which would page operators on each rollout.
 		assert.Empty(t, atLevel(read(), "error"))
 		assert.Len(t, atLevel(read(), "debug"), 1)
 	})
 }
 
-func Test_discover_endpoint_still_logs_real_errors_at_error_level(t *testing.T) {
+// Test_discover_endpoint_still_fails_on_real_errors checks that a real error, alone or next to a "not ready" one, is
+// still answered and logged as a failed discovery.
+func Test_discover_endpoint_still_fails_on_real_errors(t *testing.T) {
 	read := captureDiscoveryLog(t)
-	assert.True(t, onlyInitialDiscoveryPending(errors.Join(ErrInitialDiscoveryPending, ErrInitialDiscoveryPending)))
-	assert.True(t, onlyInitialDiscoveryPending(fmt.Errorf("wrapped: %w", ErrInitialDiscoveryPending)))
-	assert.False(t, onlyInitialDiscoveryPending(errors.Join(ErrInitialDiscoveryPending, errDiscovery)))
-	assert.False(t, onlyInitialDiscoveryPending(errDiscovery))
+	assert.True(t, onlyNotReady(errors.Join(ErrDiscoveryNotReady, ErrDiscoveryNotReady)))
+	assert.True(t, onlyNotReady(fmt.Errorf("wrapped: %w", ErrDiscoveryNotReady)))
+	assert.False(t, onlyNotReady(errors.Join(ErrDiscoveryNotReady, errDiscovery)))
+	assert.False(t, onlyNotReady(errDiscovery))
 
 	discovery := bareTargetDiscovery()
 	discovery.On("DiscoverTargets", mock.Anything).Return([]discovery_kit_api.Target(nil), errDiscovery)
@@ -181,5 +188,6 @@ func Test_discover_endpoint_still_logs_real_errors_at_error_level(t *testing.T) 
 	adapter.handleDiscover(recorder, request, nil)
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
+	assert.NotContains(t, recorder.Body.String(), DiscoveryNotReadyProblemType)
 	assert.Len(t, atLevel(read(), "error"), 1)
 }

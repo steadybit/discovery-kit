@@ -2,9 +2,8 @@
 
 ## 1.6.0
 
-- fix: a discovery created with `WithRefreshTargetsNow` / `WithRefreshEnrichmentDataNow` / `WithRefreshNow` reports the error `ErrInitialDiscoveryPending` until its first refresh has finished, instead of a successful empty result. After an extension restart, the agent took that empty result as "every target is gone" and removed all of the discovery's targets from the platform until the first refresh came back, which takes minutes for a large cloud account. With the error, an agent with target retention (2.4.13 and later) keeps the targets it already had. A failed first refresh serves its own error as before, an `Update` does not end the wait, and a discovery without `WithRefreshNow` still serves its empty cache until its first refresh.
-  - The discover endpoint answers these calls with the usual `Discovery Failed` error response but logs them at debug, not error: they are the normal state after every start.
-  - Extension tests that call a discovery right after creating it with `WithRefreshNow` now get `ErrInitialDiscoveryPending` until the first refresh has finished; poll until it has.
+- fix: a cached discovery created with `WithRefreshTargetsNow` / `WithRefreshEnrichmentDataNow` / `WithRefreshNow` no longer reports an empty result while its first refresh is still running. Its discover endpoint answers with the new "not ready" response of the discovery API instead (`503` with the problem type `DiscoveryNotReadyProblemType`, see [Discovery Not Ready](../../docs/discovery-api.md#discovery-not-ready)), so the agent keeps the targets it already has across an extension restart. A failed first refresh serves its own error as before, an `Update` does not end the wait, and a discovery without `WithRefreshNow` still serves its empty cache until its first refresh. The response is logged at debug.
+  - `DiscoverTargets` / `DiscoverEnrichmentData` of such a discovery return `ErrDiscoveryNotReady` until the first refresh has finished. Extension tests that call a discovery right after creating it have to poll until it has.
 
 ## 1.5.3
 

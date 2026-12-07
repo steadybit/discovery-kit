@@ -108,8 +108,8 @@ func (a discoveryHttpAdapter) handleDiscover(w http.ResponseWriter, r *http.Requ
 		body.EnrichmentData = new(data)
 	}
 	if allErrs != nil {
-		if onlyInitialDiscoveryPending(allErrs) {
-			a.writeInitialDiscoveryPending(w, allErrs)
+		if onlyNotReady(allErrs) {
+			a.writeNotReady(w)
 			return
 		}
 		exthttp.WriteError(w, extension_kit.ToError("Discovery Failed", allErrs))
@@ -118,27 +118,32 @@ func (a discoveryHttpAdapter) handleDiscover(w http.ResponseWriter, r *http.Requ
 	exthttp.WriteBody(w, body)
 }
 
-// onlyInitialDiscoveryPending tells whether every error of a discover call is ErrInitialDiscoveryPending.
-func onlyInitialDiscoveryPending(err error) bool {
+// onlyNotReady tells whether every error of a discover call is ErrDiscoveryNotReady.
+func onlyNotReady(err error) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, e := range joined.Unwrap() {
-			if !onlyInitialDiscoveryPending(e) {
+			if !onlyNotReady(e) {
 				return false
 			}
 		}
 		return true
 	}
-	return errors.Is(err, ErrInitialDiscoveryPending)
+	return errors.Is(err, ErrDiscoveryNotReady)
 }
 
-// writeInitialDiscoveryPending answers a discover call made before the initial refresh finished with the same error
-// response as a failed discovery, so the agent keeps the targets it has. Unlike exthttp.WriteError it logs at debug:
-// this is the normal state after every start, and an error line per call would page operators on each rollout.
-func (a discoveryHttpAdapter) writeInitialDiscoveryPending(w http.ResponseWriter, err error) {
+// writeNotReady answers a discover call for a discovery that has no result yet with the "not ready" response of the
+// discovery API (docs/discovery-api.md#discovery-not-ready): 503 and the DiscoveryNotReadyProblemType problem. The
+// agent keeps the targets it already has. It is logged at debug: this is the normal state after every start.
+func (a discoveryHttpAdapter) writeNotReady(w http.ResponseWriter) {
 	log.Debug().Str("discovery", a.description.Id).Msg("discovery requested before its initial refresh completed")
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusInternalServerError)
-	if encodeErr := json.NewEncoder(w).Encode(extension_kit.ToError("Discovery Failed", err)); encodeErr != nil {
+	w.WriteHeader(http.StatusServiceUnavailable)
+	problem := extension_kit.ExtensionError{
+		Type:   new(DiscoveryNotReadyProblemType),
+		Title:  "Discovery not ready",
+		Detail: new(ErrDiscoveryNotReady.Error()),
+	}
+	if encodeErr := json.NewEncoder(w).Encode(problem); encodeErr != nil {
 		log.Err(encodeErr).Msg("Failed to write ExtensionError as response body")
 	}
 }

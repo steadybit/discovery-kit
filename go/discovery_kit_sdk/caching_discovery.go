@@ -41,7 +41,7 @@ type CachedDiscovery[T any] struct {
 	// discovery's own code and may read state (e.g. config) that is not safe to read from a refresh goroutine.
 	id string
 	// initialRefreshPending is true from creation until the first refresh has finished, when WithRefreshNow started one.
-	// Until then the cache holds no result yet, so Get reports ErrInitialDiscoveryPending instead of an empty one.
+	// Until then the cache holds no result yet, so Get reports ErrDiscoveryNotReady instead of an empty one.
 	initialRefreshPending bool
 }
 
@@ -60,11 +60,17 @@ type CachedDataEnrichmentDiscovery struct {
 
 var (
 	ErrDiscoveryTimeout = errors.New("discovery timed out")
-	// ErrInitialDiscoveryPending is served by a discovery created with WithRefreshNow until its first refresh has
-	// finished. An empty result at that point would read as "nothing exists" and make the agent drop every target the
-	// discovery reported before the extension restarted; an error makes it keep them until the first real result.
-	ErrInitialDiscoveryPending = errors.New("the initial discovery has not completed yet")
+	// ErrDiscoveryNotReady is returned by a discovery created with WithRefreshNow until its first refresh has finished.
+	// The discover endpoint answers it with the "not ready" response of the discovery API instead of a result: an empty
+	// result at that point would read as "nothing exists" and make the agent drop every target the discovery reported
+	// before the extension restarted.
+	ErrDiscoveryNotReady = errors.New("the initial discovery has not completed yet")
 )
+
+// DiscoveryNotReadyProblemType is the problem type of the discover endpoint's "not ready" response (HTTP 503), see
+// docs/discovery-api.md#discovery-not-ready. Agents keep the targets they already have for such a discovery.
+const DiscoveryNotReadyProblemType = "https://github.com/steadybit/discovery-kit/blob/main/docs/discovery-api.md#discovery-not-ready"
+
 var (
 	_ TargetDiscovery         = (*CachedTargetDiscovery)(nil)
 	_ Unwrapper               = (*CachedTargetDiscovery)(nil)
@@ -143,7 +149,7 @@ func (c *CachedDiscovery[T]) Get() ([]T, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.initialRefreshPending {
-		return c.data, ErrInitialDiscoveryPending
+		return c.data, ErrDiscoveryNotReady
 	}
 	return c.data, c.err
 }
@@ -328,7 +334,7 @@ func WithRefreshEnrichmentDataNow() CachedDiscoveryOpt[discovery_kit_api.Enrichm
 }
 
 // WithRefreshNow triggers a refresh of the cache immediately at creation time. Until that refresh (or any other) has
-// finished, the discovery reports ErrInitialDiscoveryPending instead of an empty result.
+// finished, the discovery reports ErrDiscoveryNotReady instead of an empty result.
 func WithRefreshNow[T any]() CachedDiscoveryOpt[T] {
 	return func(m *CachedDiscovery[T]) {
 		m.initialRefreshPending = true
