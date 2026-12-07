@@ -97,3 +97,17 @@ func Test_ValidateEndpointReferences_fails_a_discovery_that_stays_not_ready(t *t
 	assert.ErrorContains(t, err, "WithNotReadyTimeout")
 	assert.Less(t, time.Since(start), time.Second)
 }
+
+func Test_ValidateEndpointReferences_calls_a_last_time_at_the_deadline(t *testing.T) {
+	rClient, mock := registerExtension(200, `{}`)
+	mock.RegisterResponder("GET", "http://localhost:8080/d/discover", httpmock.ResponderFromMultipleResponses([]*http.Response{
+		jsonResponse(503, notReady),
+		jsonResponse(200, `{"targets": []}`),
+	}))
+
+	// The interval is longer than the timeout: the second call must still happen, at the deadline.
+	err := ValidateEndpointReferences("/", rClient, WithNotReadyTimeout(50*time.Millisecond), WithNotReadyInterval(time.Hour))
+
+	assert.NoError(t, err)
+	assert.Equal(t, 2, mock.GetCallCountInfo()["GET http://localhost:8080/d/discover"])
+}

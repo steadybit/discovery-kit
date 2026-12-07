@@ -101,9 +101,11 @@ func discoverWhenReady(c client.DiscoveryAPI, ref discovery_kit_api.DescribingEn
 		if !errors.Is(err, client.ErrDiscoveryNotReady) {
 			return err
 		}
-		if !time.Now().Add(interval).Before(deadline) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return fmt.Errorf("%w: still not ready when the timeout passed, raise it with WithNotReadyTimeout if its first scan takes longer", err)
 		}
-		time.Sleep(interval)
+		// Never sleep past the deadline, so the last call happens at the deadline and not up to an interval before it.
+		time.Sleep(min(interval, remaining))
 	}
 }

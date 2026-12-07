@@ -330,7 +330,8 @@ func WithRefreshEnrichmentDataNow() CachedDiscoveryOpt[discovery_kit_api.Enrichm
 }
 
 // WithRefreshNow triggers a refresh of the cache immediately at creation time. Until that refresh (or any other) has
-// finished, the discovery reports ErrDiscoveryNotReady instead of an empty result.
+// finished, the discovery reports ErrDiscoveryNotReady instead of an empty result. Combine it with WithRefreshTimeout:
+// a first refresh that hangs otherwise keeps the discovery not ready until another refresh finishes, if one ever runs.
 func WithRefreshNow[T any]() CachedDiscoveryOpt[T] {
 	return func(m *CachedDiscovery[T]) {
 		m.initialRefreshPending = true
