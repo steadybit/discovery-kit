@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- fix: the error title of a failed discovery is "Discovery failed" in sentence case, see the [wording guide](https://github.com/steadybit/extension-kit/blob/main/docs/wording.md#capitalization).
+
 ## 1.6.0
 
 - fix: a cached discovery created with `WithRefreshTargetsNow` / `WithRefreshEnrichmentDataNow` / `WithRefreshNow` no longer reports an empty result while its first refresh is still running. Its discover endpoint answers with the new "not ready" response of the discovery API instead (`503` with the problem type `discovery_kit_api.DiscoveryNotReadyProblemType`, see [Discovery Not Ready](../../docs/discovery-api.md#discovery-not-ready)), so the agent keeps the targets it already has across an extension restart. A failed first refresh serves its own error as before, an `Update` does not end the wait, and a discovery without `WithRefreshNow` still serves its empty cache until its first refresh. The response is logged at debug.

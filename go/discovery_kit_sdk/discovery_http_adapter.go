@@ -112,7 +112,7 @@ func (a discoveryHttpAdapter) handleDiscover(w http.ResponseWriter, r *http.Requ
 			a.writeNotReady(w)
 			return
 		}
-		exthttp.WriteError(w, extension_kit.ToError("Discovery Failed", allErrs))
+		exthttp.WriteError(w, extension_kit.ToError("Discovery failed", allErrs))
 		return
 	}
 	exthttp.WriteBody(w, body)
