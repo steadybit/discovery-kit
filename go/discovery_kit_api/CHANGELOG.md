@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0
+
+- feat: optional `shortLabel` on `TargetDescription`: the label as shown under its category, e.g. "Deployments" for "Kubernetes deployments" in the category "Kubernetes". The platform shows it in the target type list of the Explorer and falls back to `label`. See [Target Type Description](../../docs/discovery-api.md#target-type-description).
+
 ## 1.8.0
 
 - feat: `DiscoveryNotReadyProblemType`, the problem type of the new "not ready" response of the discover endpoint: a discovery that has no result yet answers `503` with a `DiscoveryKitError` of this type instead of an empty result, and the agent keeps the targets it already has. See [Discovery Not Ready](../../docs/discovery-api.md#discovery-not-ready).
