@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/getkin/kin-openapi v0.154.0
-	github.com/oapi-codegen/runtime v1.9.1
+	github.com/oapi-codegen/runtime v1.10.0
 )
 
 require (
