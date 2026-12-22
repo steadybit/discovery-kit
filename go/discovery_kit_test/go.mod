@@ -6,9 +6,9 @@ require (
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/jarcoal/httpmock v1.4.2
-	github.com/steadybit/discovery-kit/go/discovery_kit_api v1.8.0
+	github.com/steadybit/discovery-kit/go/discovery_kit_api v1.9.0
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 )
 
 require (
